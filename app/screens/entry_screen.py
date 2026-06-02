@@ -1,7 +1,6 @@
 """収入・支出入力画面（画面② / ③）共通"""
 
 import tkinter as tk
-from tkinter import messagebox
 from tkcalendar import DateEntry
 from datetime import date as dt_date
 from app.config import (
@@ -10,7 +9,7 @@ from app.config import (
     COLOR_ERROR, CATEGORIES, TYPE_INCOME, TYPE_EXPENSE,
 )
 from app import database as db
-from app.widgets import RoundedButton
+from app.widgets import RoundedButton, ask_yesno, show_error
 
 
 class EntryScreen(tk.Frame):
@@ -36,9 +35,9 @@ class EntryScreen(tk.Frame):
         row=2  : 日付
         row=3  : カテゴリ入力
         row=4  : カテゴリ エラーラベル（専用行）
-        row=5  : 金額入力
-        row=6  : 金額 エラーラベル（専用行）
-        row=7  : メモ
+        row=5  : 詳細入力（旧メモ）
+        row=6  : 金額入力
+        row=7  : 金額 エラーラベル（専用行）
         row=8  : 保存完了メッセージ（_show_save_message が使用）
         row=9  : ボタン
         row=10 : 下部余白（weight=1）
@@ -48,7 +47,7 @@ class EntryScreen(tk.Frame):
         self.rowconfigure(10, weight=1)   # 下部余白（伸縮）
         # エラーラベル行は内容がないときに高さを最小化する
         self.rowconfigure(4, minsize=0)
-        self.rowconfigure(6, minsize=0)
+        self.rowconfigure(7, minsize=0)
 
         # ── タイトル（row=1）────────────────────────────────────
         if self.edit_id is None:
@@ -108,8 +107,19 @@ class EntryScreen(tk.Frame):
         # カテゴリのエラーラベルを row=4（専用行）に配置
         self._add_error_label("category", 4)
 
-        # ── 金額（row=5）・エラーラベル（row=6）─────────────────
-        self._add_label(5, "金額（円）")
+        # ── 詳細（row=5）────────────────────────────────────────
+        self._add_label(5, "詳細（任意）")
+        self.memo_var = tk.StringVar()
+        self.memo_var.trace_add("write", self._limit_memo)
+        self.memo_entry = tk.Entry(
+            self, textvariable=self.memo_var,
+            font=("Yu Gothic UI", FONT_SIZE_NORMAL),
+            width=32, relief="solid",
+        )
+        self.memo_entry.grid(row=5, column=1, sticky="w", padx=10, pady=6)
+
+        # ── 金額（row=6）・エラーラベル（row=7）─────────────────
+        self._add_label(6, "金額（円）")
         self.amount_var = tk.StringVar()
         validate_cmd = self.register(self._validate_amount)
         self.amount_entry = tk.Entry(
@@ -119,21 +129,10 @@ class EntryScreen(tk.Frame):
             validate="key",
             validatecommand=(validate_cmd, "%P"),
         )
-        self.amount_entry.grid(row=5, column=1, sticky="w", padx=10, pady=6)
+        self.amount_entry.grid(row=6, column=1, sticky="w", padx=10, pady=6)
 
-        # 金額のエラーラベルを row=6（専用行）に配置
-        self._add_error_label("amount", 6)
-
-        # ── メモ（row=7）────────────────────────────────────────
-        self._add_label(7, "メモ（任意）")
-        self.memo_var = tk.StringVar()
-        self.memo_var.trace_add("write", self._limit_memo)
-        self.memo_entry = tk.Entry(
-            self, textvariable=self.memo_var,
-            font=("Yu Gothic UI", FONT_SIZE_NORMAL),
-            width=32, relief="solid",
-        )
-        self.memo_entry.grid(row=7, column=1, sticky="w", padx=10, pady=6)
+        # 金額のエラーラベルを row=7（専用行）に配置
+        self._add_error_label("amount", 7)
 
         # ── ボタン（row=9）──────────────────────────────────────
         # row=8 は _show_save_message が使用する
@@ -158,8 +157,8 @@ class EntryScreen(tk.Frame):
 
         # Enterキーで次項目へ移動
         self.date_entry.bind("<Return>", lambda e: self.cat_dropdown.focus_set())
-        self.amount_entry.bind("<Return>", lambda e: self.memo_entry.focus_set())
-        self.memo_entry.bind("<Return>", lambda e: self._save())
+        self.memo_entry.bind("<Return>", lambda e: self.amount_entry.focus_set())
+        self.amount_entry.bind("<Return>", lambda e: self._save())
 
     # ─── ヘルパー ─────────────────────────────────────────────
     def _add_label(self, row, text):
@@ -272,7 +271,7 @@ class EntryScreen(tk.Frame):
             else:
                 db.update_transaction(self.edit_id, date_str, self.type_, cat, amount, memo)
         except Exception as e:
-            messagebox.showerror("エラー", f"データの保存に失敗しました。\nアプリを再起動してください。\n\n{e}")
+            show_error(self, "エラー", f"データの保存に失敗しました。\nアプリを再起動してください。\n\n{e}")
             return
 
         self._show_save_message()
@@ -289,8 +288,8 @@ class EntryScreen(tk.Frame):
         self.after(2000, lambda: self.master.show_main())
 
     def _cancel(self):
-        ans = messagebox.askyesno(
-            "確認", "入力内容を破棄してメイン画面に戻りますか？",
+        ans = ask_yesno(
+            self, "確認", "入力内容を破棄してメイン画面に戻りますか？",
             icon="question",
         )
         if ans:

@@ -1,7 +1,48 @@
 """共通ウィジェット"""
 
 import tkinter as tk
+from tkinter import messagebox
 from app.config import FONT_SIZE_NORMAL, COLOR_BG
+
+
+# ─── ダイアログ中央表示ヘルパー ───────────────────────────────────────────────
+
+def _make_centered_parent(widget):
+    """
+    messagebox の parent に渡す透明な 1x1 ウィンドウを画面中央に作成して返す。
+    messagebox は parent の中央付近に表示されるため、
+    これを使うことでどのウィンドウ位置・サイズでも画面中央に表示される。
+    """
+    root = widget.winfo_toplevel()
+    sw = root.winfo_screenwidth()
+    sh = root.winfo_screenheight()
+    tmp = tk.Toplevel(root)
+    tmp.geometry(f"1x1+{sw // 2}+{sh // 2}")
+    tmp.attributes("-alpha", 0.0)   # 透明にして見えなくする
+    tmp.lift()
+    return tmp
+
+
+def ask_yesno(widget, title, message, **kwargs):
+    """はい／いいえ ダイアログを画面中央に表示する"""
+    tmp = _make_centered_parent(widget)
+    result = messagebox.askyesno(title, message, parent=tmp, **kwargs)
+    tmp.destroy()
+    return result
+
+
+def show_info(widget, title, message, **kwargs):
+    """情報ダイアログを画面中央に表示する"""
+    tmp = _make_centered_parent(widget)
+    messagebox.showinfo(title, message, parent=tmp, **kwargs)
+    tmp.destroy()
+
+
+def show_error(widget, title, message, **kwargs):
+    """エラーダイアログを画面中央に表示する"""
+    tmp = _make_centered_parent(widget)
+    messagebox.showerror(title, message, parent=tmp, **kwargs)
+    tmp.destroy()
 
 
 class RoundedButton(tk.Canvas):

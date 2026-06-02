@@ -1,7 +1,7 @@
 """一覧・検索画面（画面④）"""
 
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import ttk
 from datetime import date as dt_date
 from app.config import (
     FONT_SIZE_LARGE, FONT_SIZE_NORMAL,
@@ -9,7 +9,7 @@ from app.config import (
     TYPE_INCOME, TYPE_EXPENSE,
 )
 from app import database as db
-from app.widgets import RoundedButton
+from app.widgets import RoundedButton, ask_yesno, show_error
 
 
 class ListScreen(tk.Frame):
@@ -195,8 +195,8 @@ class ListScreen(tk.Frame):
         if not sel:
             return
         record_id = int(sel[0])
-        ans = messagebox.askyesno(
-            "削除確認",
+        ans = ask_yesno(
+            self, "削除確認",
             "削除しますか？\nこの操作は取り消せません。",
             icon="warning",
         )
@@ -205,4 +205,4 @@ class ListScreen(tk.Frame):
                 db.delete_transaction(record_id)
                 self._load_data()
             except Exception as e:
-                messagebox.showerror("エラー", f"削除に失敗しました。\n\n{e}")
+                show_error(self, "エラー", f"削除に失敗しました。\n\n{e}")

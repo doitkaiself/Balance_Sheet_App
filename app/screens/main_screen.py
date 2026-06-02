@@ -1,13 +1,12 @@
 """メイン画面（画面①）"""
 
 import tkinter as tk
-from tkinter import messagebox
 from app.config import (
     APP_NAME, FONT_SIZE_TITLE, FONT_SIZE_NORMAL, FONT_SIZE_LARGE,
     COLOR_BG, COLOR_INCOME, COLOR_EXPENSE, COLOR_LIST, COLOR_CANCEL,
 )
 from app import database as db
-from app.widgets import RoundedButton
+from app.widgets import RoundedButton, ask_yesno
 
 
 class MainScreen(tk.Frame):
@@ -87,5 +86,5 @@ class MainScreen(tk.Frame):
         self.master.show_print()
 
     def _quit(self):
-        if messagebox.askyesno("終了確認", "アプリを終了しますか？", icon="question"):
+        if ask_yesno(self, "終了確認", "アプリを終了しますか？", icon="question"):
             self.master.destroy()

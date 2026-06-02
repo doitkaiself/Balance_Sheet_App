@@ -1,7 +1,7 @@
 """印刷プレビュー画面（画面⑤）"""
 
 import tkinter as tk
-from tkinter import messagebox, ttk, filedialog
+from tkinter import ttk, filedialog
 import os
 from datetime import date as dt_date
 from app.config import (
@@ -9,7 +9,7 @@ from app.config import (
     COLOR_BG, COLOR_CANCEL, COLOR_SAVE, TYPE_INCOME, TYPE_EXPENSE,
 )
 from app import database as db
-from app.widgets import RoundedButton
+from app.widgets import RoundedButton, show_info, show_error
 
 
 class PrintScreen(tk.Frame):
@@ -187,7 +187,7 @@ class PrintScreen(tk.Frame):
             self._write_pdf(tmp)
             os.startfile(tmp, "print")
         except Exception as e:
-            messagebox.showerror("エラー", f"印刷に失敗しました。\n\n{e}")
+            show_error(self, "エラー", f"印刷に失敗しました。\n\n{e}")
 
     # ─── PDF 出力 ─────────────────────────────────────────────
     def _export_pdf(self):
@@ -200,9 +200,9 @@ class PrintScreen(tk.Frame):
             return
         try:
             self._write_pdf(path)
-            messagebox.showinfo("完了", f"PDF を保存しました。\n{path}")
+            show_info(self, "完了", f"PDF を保存しました。\n{path}")
         except Exception as e:
-            messagebox.showerror("エラー", f"PDF の保存に失敗しました。\n\n{e}")
+            show_error(self, "エラー", f"PDF の保存に失敗しました。\n\n{e}")
 
     def _write_pdf(self, path):
         """reportlab で A4 縦の貸借対照表 PDF を生成する"""
@@ -272,9 +272,9 @@ class PrintScreen(tk.Frame):
             return
         try:
             self._write_excel(path)
-            messagebox.showinfo("完了", f"Excel ファイルを保存しました。\n{path}")
+            show_info(self, "完了", f"Excel ファイルを保存しました。\n{path}")
         except Exception as e:
-            messagebox.showerror("エラー", f"Excel の保存に失敗しました。\n\n{e}")
+            show_error(self, "エラー", f"Excel の保存に失敗しました。\n\n{e}")
 
     def _write_excel(self, path):
         """openpyxl で A4 印刷設定付きの Excel を生成する"""
