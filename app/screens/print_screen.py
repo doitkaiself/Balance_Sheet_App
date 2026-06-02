@@ -12,6 +12,199 @@ from app import database as db
 from app.widgets import RoundedButton, show_info, show_error
 
 
+class PreviewWindow(tk.Toplevel):
+    """
+    A4 印刷プレビューウィンドウ（モーダル）。
+    Canvas に A4 白紙・表データを描画し、確認後にコールバックを実行する。
+    """
+
+    _S = 0.85          # 表示スケール（A4ポイント → スクリーンpx）
+    _A4_W = 595        # A4 幅（ポイント）
+    _A4_H = 842        # A4 高さ（ポイント）
+    _MARGIN = 36       # 余白（ポイント）
+    # 列幅（ポイント）── PDF と同じ比率
+    _COL_W = [75, 185, 75, 75, 80]
+    _HEADERS = ["年月日", "摘要", "収入金額", "支払金額", "差引残高"]
+
+    def __init__(self, parent, rows, year_label, confirm_label, confirm_cb):
+        super().__init__(parent)
+        self.title("A4 印刷プレビュー")
+        self.configure(bg=COLOR_BG)
+        self.resizable(False, False)
+        self.grab_set()   # モーダル（背面を操作不可にする）
+
+        self._rows = rows
+        self._year = year_label
+        self._confirm_label = confirm_label
+        self._confirm_cb = confirm_cb
+
+        self._build()
+        self._render()
+        self._center()
+
+    # ── ユーティリティ ──────────────────────────────────────────
+    def _px(self, pt):
+        """A4 ポイント値をスクリーン px に変換する"""
+        return int(pt * self._S)
+
+    def _center(self):
+        """ウィンドウを画面中央に配置する"""
+        self.update_idletasks()
+        sw = self.winfo_screenwidth()
+        sh = self.winfo_screenheight()
+        w = self.winfo_reqwidth()
+        h = self.winfo_reqheight()
+        self.geometry(f"+{(sw - w) // 2}+{(sh - h) // 2}")
+
+    # ── UI 構築 ────────────────────────────────────────────────
+    def _build(self):
+        pw = self._px(self._A4_W)   # ページ幅(px)
+        MAX_H = 640                 # キャンバス表示高さ上限
+
+        # グレー背景（印刷プレビュー風）
+        bg = tk.Frame(self, bg="#707070", padx=14, pady=14)
+        bg.pack(fill="both", expand=True)
+
+        # スクロール可能な Canvas
+        self._cv = tk.Canvas(
+            bg, width=pw + 18, height=MAX_H,
+            bg="#707070", highlightthickness=0,
+        )
+        vsb = ttk.Scrollbar(bg, orient="vertical", command=self._cv.yview)
+        self._cv.configure(yscrollcommand=vsb.set)
+        self._cv.pack(side="left")
+        vsb.pack(side="left", fill="y")
+
+        # マウスホイールでスクロール
+        self._cv.bind(
+            "<MouseWheel>",
+            lambda e: self._cv.yview_scroll(-(e.delta // 120), "units"),
+        )
+
+        # ボタンエリア
+        bf = tk.Frame(self, bg=COLOR_BG)
+        bf.pack(fill="x", padx=16, pady=(8, 14))
+
+        btn_color = "#7C3AED" if "印刷" in self._confirm_label else COLOR_SAVE
+        RoundedButton(
+            bf, text=self._confirm_label,
+            bg_color=btn_color,
+            width=190, height=48,
+            font=("Yu Gothic UI", FONT_SIZE_NORMAL, "bold"),
+            command=self._on_confirm,
+        ).pack(side="left", padx=(0, 12))
+
+        RoundedButton(
+            bf, text="閉じる",
+            bg_color=COLOR_CANCEL,
+            width=110, height=48,
+            font=("Yu Gothic UI", FONT_SIZE_NORMAL),
+            command=self.destroy,
+        ).pack(side="left")
+
+    # ── A4 ページ描画 ──────────────────────────────────────────
+    def _render(self):
+        """Canvas に A4 白紙＋表データを描画する"""
+        cv = self._cv
+        pw = self._px(self._A4_W)
+        m  = self._px(self._MARGIN)
+
+        # 列幅(px)・表幅
+        col_ws = [self._px(w) for w in self._COL_W]
+        tbl_w  = sum(col_ws)
+
+        # 各パーツの高さ(px)
+        TITLE_H = 44
+        SEP     = 10
+        HEAD_H  = 26
+        ROW_H   = 20
+
+        # ページ総高さ（内容が A4 を超えても描画できるよう可変）
+        content_h = m + TITLE_H + SEP + HEAD_H + len(self._rows) * ROW_H + m
+        page_h = max(self._px(self._A4_H), content_h)
+
+        OX, OY = 8, 8   # ページ左上オフセット（影のぶん）
+
+        # スクロール領域を設定
+        cv.configure(scrollregion=(0, 0, pw + OX + 10, page_h + OY + 10))
+
+        # ── 影 ・ 白紙 ───────────────────────────────────────────
+        cv.create_rectangle(OX + 5, OY + 5, OX + pw + 5, OY + page_h + 5,
+                            fill="#444444", outline="")
+        cv.create_rectangle(OX, OY, OX + pw, OY + page_h,
+                            fill="white", outline="#BBBBBB", width=1)
+
+        # ── A4 ページ区切り線（赤破線）──────────────────────────
+        a4h = self._px(self._A4_H)
+        pg  = 1
+        while OY + a4h * pg < OY + page_h:
+            yy = OY + a4h * pg
+            cv.create_line(OX, yy, OX + pw, yy,
+                           dash=(8, 4), fill="#EF4444", width=1)
+            cv.create_text(OX + pw - 4, yy - 4,
+                           text=f"◀ {pg}ページ目の終わり",
+                           font=("Yu Gothic UI", 8), fill="#EF4444", anchor="e")
+            pg += 1
+
+        # ── タイトル ─────────────────────────────────────────────
+        ty = OY + m
+        cv.create_text(OX + pw // 2, ty + TITLE_H // 2,
+                       text=f"{self._year}年度　収支一覧",
+                       font=("Yu Gothic UI", 14, "bold"),
+                       fill="#1E293B", anchor="center")
+        ty += TITLE_H + SEP
+
+        # ── テーブル ヘッダー ─────────────────────────────────────
+        TX = OX + m   # テーブル左端
+        cv.create_rectangle(TX, ty, TX + tbl_w, ty + HEAD_H,
+                            fill="#E2E8F0", outline="")
+        x = TX
+        for header, cw in zip(self._HEADERS, col_ws):
+            cv.create_text(x + cw // 2, ty + HEAD_H // 2,
+                           text=header,
+                           font=("Yu Gothic UI", 10, "bold"),
+                           fill="#1E293B", anchor="center")
+            cv.create_line(x, ty, x, ty + HEAD_H, fill="#AAAAAA")
+            x += cw
+        cv.create_line(x, ty, x, ty + HEAD_H, fill="#AAAAAA")
+        cv.create_line(TX, ty,          TX + tbl_w, ty,          fill="#AAAAAA")
+        cv.create_line(TX, ty + HEAD_H, TX + tbl_w, ty + HEAD_H, fill="#AAAAAA")
+        ty += HEAD_H
+
+        # ── テーブル データ行 ─────────────────────────────────────
+        BG = ["#FFFFFF", "#F8FAFC"]
+        PAD = 4
+        for i, row in enumerate(self._rows):
+            cv.create_rectangle(TX, ty, TX + tbl_w, ty + ROW_H,
+                                fill=BG[i % 2], outline="")
+            summary = row["summary"]
+            if len(summary) > 26:
+                summary = summary[:25] + "…"
+            values   = [row["date"], summary,
+                        f'{row["income"]:,}'  if row["income"]  else "",
+                        f'{row["expense"]:,}' if row["expense"] else "",
+                        f'{row["balance"]:,}']
+            anchors  = ["w", "w", "e", "e", "e"]
+
+            x = TX
+            for val, cw, anc in zip(values, col_ws, anchors):
+                tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
+                cv.create_text(tx_pos, ty + ROW_H // 2,
+                               text=val, font=("Yu Gothic UI", 9),
+                               fill="#1E293B", anchor=anc)
+                cv.create_line(x, ty, x, ty + ROW_H, fill="#DDDDDD")
+                x += cw
+            cv.create_line(x,  ty, x,  ty + ROW_H, fill="#DDDDDD")
+            cv.create_line(TX, ty + ROW_H, TX + tbl_w, ty + ROW_H, fill="#DDDDDD")
+            ty += ROW_H
+
+    # ── 確認ボタン ─────────────────────────────────────────────
+    def _on_confirm(self):
+        """プレビューを閉じてからコールバック（印刷 or PDF保存）を実行する"""
+        self.destroy()
+        self._confirm_cb()
+
+
 class PrintScreen(tk.Frame):
     def __init__(self, master):
         super().__init__(master, bg=COLOR_BG)
@@ -180,7 +373,15 @@ class PrintScreen(tk.Frame):
 
     # ─── 印刷 ────────────────────────────────────────────────
     def _print(self):
-        """PDF を一時ファイルに書き出してシステムの印刷ダイアログを開く"""
+        """A4 プレビューを開き、確認後に印刷する"""
+        PreviewWindow(
+            self, self._rows, self.year_var.get(),
+            confirm_label="印刷する",
+            confirm_cb=self._do_print,
+        )
+
+    def _do_print(self):
+        """プレビュー確認後の実際の印刷処理"""
         import tempfile
         tmp = tempfile.mktemp(suffix=".pdf")
         try:
@@ -191,6 +392,15 @@ class PrintScreen(tk.Frame):
 
     # ─── PDF 出力 ─────────────────────────────────────────────
     def _export_pdf(self):
+        """A4 プレビューを開き、確認後に PDF を保存する"""
+        PreviewWindow(
+            self, self._rows, self.year_var.get(),
+            confirm_label="PDF として保存",
+            confirm_cb=self._do_export_pdf,
+        )
+
+    def _do_export_pdf(self):
+        """プレビュー確認後の実際の PDF 保存処理"""
         path = filedialog.asksaveasfilename(
             defaultextension=".pdf",
             filetypes=[("PDF ファイル", "*.pdf")],
