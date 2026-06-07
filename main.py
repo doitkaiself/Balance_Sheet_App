@@ -1,5 +1,7 @@
 """会計アプリ エントリーポイント"""
 
+import sys
+import ctypes
 import tkinter as tk
 from app.config import APP_NAME, WINDOW_SIZE, COLOR_BG
 from app import database as db
@@ -7,6 +9,27 @@ from app.screens.main_screen import MainScreen
 from app.screens.entry_screen import EntryScreen
 from app.screens.list_screen import ListScreen
 from app.screens.print_screen import PrintScreen
+
+
+def _check_single_instance():
+    """
+    多重起動を防ぐ。Windows ミューテックスを使い、
+    すでに同じアプリが起動中であれば警告してこのプロセスを終了する。
+    戻り値のミューテックスハンドルは呼び出し側で保持し続ける（GC 防止）。
+    """
+    mutex = ctypes.windll.kernel32.CreateMutexW(
+        None, False, "Local\\KaiAccountingApp_Mutex_v1"
+    )
+    if ctypes.windll.kernel32.GetLastError() == 183:
+        # 183 = ERROR_ALREADY_EXISTS: すでに同名のミューテックスが存在する
+        ctypes.windll.user32.MessageBoxW(
+            0,
+            "会計アプリはすでに起動しています。\nタスクバーをご確認ください。",
+            "多重起動防止",
+            0x00000030,  # MB_ICONWARNING
+        )
+        sys.exit(0)
+    return mutex
 
 
 class App(tk.Tk):
@@ -56,5 +79,6 @@ class App(tk.Tk):
 
 
 if __name__ == "__main__":
+    _mutex = _check_single_instance()   # ハンドルを保持してGCされないようにする
     app = App()
     app.mainloop()
