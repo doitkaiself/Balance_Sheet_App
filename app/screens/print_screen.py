@@ -22,9 +22,9 @@ class PreviewWindow(tk.Toplevel):
     _A4_W = 595        # A4 幅（ポイント）
     _A4_H = 842        # A4 高さ（ポイント）
     _MARGIN = 36       # 余白（ポイント）
-    # 列幅（ポイント）── PDF と同じ比率
-    _COL_W = [75, 185, 75, 75, 80]
-    _HEADERS = ["年月日", "摘要", "収入金額", "支払金額", "差引残高"]
+    # 列幅（ポイント）── 6列：年月日 / 摘 / 要 / 収入 / 支払 / 差引残高
+    _COL_W   = [68, 68, 139, 72, 72, 76]   # 合計 495pt
+    _HEADERS = ["年月日", "摘", "要", "収入金額", "支払金額", "差引残高"]
 
     def __init__(self, parent, rows, year_label, confirm_label, confirm_cb):
         super().__init__(parent)
@@ -118,9 +118,10 @@ class PreviewWindow(tk.Toplevel):
         SEP     = 10
         HEAD_H  = 26
         ROW_H   = 20
+        FOOT_H  = 24   # 小計・繰越行の高さ
 
-        # ページ総高さ（内容が A4 を超えても描画できるよう可変）
-        content_h = m + TITLE_H + SEP + HEAD_H + len(self._rows) * ROW_H + m
+        # ページ総高さ（フッター3行：合計・繰越・検算）
+        content_h = m + TITLE_H + SEP + HEAD_H + len(self._rows) * ROW_H + 3 * FOOT_H + m
         page_h = max(self._px(self._A4_H), content_h)
 
         OX, OY = 8, 8   # ページ左上オフセット（影のぶん）
@@ -171,32 +172,83 @@ class PreviewWindow(tk.Toplevel):
         cv.create_line(TX, ty + HEAD_H, TX + tbl_w, ty + HEAD_H, fill="#AAAAAA")
         ty += HEAD_H
 
-        # ── テーブル データ行 ─────────────────────────────────────
+        # ── テーブル データ行（6列：年月日・摘・要・収入・支払・差引残高）───
         BG = ["#FFFFFF", "#F8FAFC"]
         PAD = 4
         for i, row in enumerate(self._rows):
             cv.create_rectangle(TX, ty, TX + tbl_w, ty + ROW_H,
                                 fill=BG[i % 2], outline="")
-            summary = row["summary"]
-            if len(summary) > 26:
-                summary = summary[:25] + "…"
-            values   = [row["date"], summary,
-                        f'{row["income"]:,}'  if row["income"]  else "",
-                        f'{row["expense"]:,}' if row["expense"] else "",
-                        f'{row["balance"]:,}']
-            anchors  = ["w", "w", "e", "e", "e"]
+            cat = row.get("category", "")
+            det = row.get("detail", "")
+            if len(det) > 16:
+                det = det[:15] + "…"
+            values  = [row["date"], cat, det,
+                       f'{row["income"]:,}'  if row["income"]  else "",
+                       f'{row["expense"]:,}' if row["expense"] else "",
+                       f'{row["balance"]:,}']
+            anchors = ["w", "w", "w", "e", "e", "e"]
 
             x = TX
             for val, cw, anc in zip(values, col_ws, anchors):
-                tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
-                cv.create_text(tx_pos, ty + ROW_H // 2,
-                               text=val, font=("Yu Gothic UI", 9),
-                               fill="#1E293B", anchor=anc)
+                if val:
+                    tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
+                    cv.create_text(tx_pos, ty + ROW_H // 2,
+                                   text=val, font=("Yu Gothic UI", 9),
+                                   fill="#1E293B", anchor=anc)
                 cv.create_line(x, ty, x, ty + ROW_H, fill="#DDDDDD")
                 x += cw
             cv.create_line(x,  ty, x,  ty + ROW_H, fill="#DDDDDD")
             cv.create_line(TX, ty + ROW_H, TX + tbl_w, ty + ROW_H, fill="#DDDDDD")
             ty += ROW_H
+
+        # ── フッター（合計・繰越・検算）────────────────────────────
+        total_income  = sum(r["income"]  for r in self._rows)
+        total_expense = sum(r["expense"] for r in self._rows)
+        final_balance = self._rows[-1]["balance"] if self._rows else 0
+        # 列インデックス: 0=日付, 1=摘, 2=要, 3=収入, 4=支払, 5=差引残高
+        anchors6 = ["w", "w", "w", "e", "e", "e"]
+
+        def _draw_foot_row(row_vals, bg, text_color):
+            nonlocal ty
+            cv.create_rectangle(TX, ty, TX + tbl_w, ty + FOOT_H, fill=bg, outline="")
+            x = TX
+            for val, cw, anc in zip(row_vals, col_ws, anchors6):
+                if val:
+                    tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
+                    cv.create_text(tx_pos, ty + FOOT_H // 2, text=val,
+                                   font=("Yu Gothic UI", 9, "bold"),
+                                   fill=text_color, anchor=anc)
+                cv.create_line(x, ty, x, ty + FOOT_H, fill="#AAAAAA")
+                x += cw
+            cv.create_line(x, ty, x, ty + FOOT_H, fill="#AAAAAA")
+            cv.create_line(TX, ty + FOOT_H, TX + tbl_w, ty + FOOT_H, fill="#AAAAAA")
+            ty += FOOT_H
+
+        # 区切り線（太め）
+        cv.create_line(TX, ty, TX + tbl_w, ty, fill="#333333", width=2)
+
+        # 合計行
+        _draw_foot_row(
+            ["", "", "（合　計）",
+             f'{total_income:,}', f'{total_expense:,}', ""],
+            "#DBEAFE", "#1E40AF",
+        )
+        # 次年度へ繰越行
+        _draw_foot_row(
+            ["", "次年度へ繰越", "",
+             "", f'{final_balance:,}', ""],
+            "#DCFCE7", "#166534",
+        )
+        # 検算行（収入合計 ＝ 支払合計 ＋ 繰越 を確認する行）
+        cv.create_line(TX, ty, TX + tbl_w, ty, fill="#666666", width=1)
+        _draw_foot_row(
+            ["", "", "",
+             f'{total_income:,}', f'{total_income:,}', ""],
+            "#F1F5F9", "#374151",
+        )
+        # 最終二重線
+        cv.create_line(TX, ty - 1, TX + tbl_w, ty - 1, fill="#666666", width=2)
+        cv.create_line(TX, ty + 2, TX + tbl_w, ty + 2, fill="#666666", width=1)
 
     # ── 確認ボタン ─────────────────────────────────────────────
     def _on_confirm(self):
@@ -342,11 +394,13 @@ class PrintScreen(tk.Frame):
             if r["memo"]:
                 summary += "　" + r["memo"]
             self._rows.append({
-                "date": r["date"],
-                "summary": summary,
-                "income": income,
-                "expense": expense,
-                "balance": balance,
+                "date":     r["date"],
+                "summary":  summary,
+                "category": r["category"],    # 摘（カテゴリ）
+                "detail":   r["memo"] or "",  # 要（詳細）
+                "income":   income,
+                "expense":  expense,
+                "balance":  balance,
             })
 
         for item in self.tree.get_children():
@@ -391,7 +445,8 @@ class PrintScreen(tk.Frame):
         import tempfile
 
         # 一時ファイルに PDF を生成
-        tmp = tempfile.mktemp(suffix=".pdf")
+        fd,tmp = tempfile.mkstemp(suffix=".pdf")
+        os.close(fd)
         try:
             self._write_pdf(tmp)
         except Exception as e:
@@ -477,37 +532,79 @@ class PrintScreen(tk.Frame):
         title_style = ParagraphStyle("title", fontName=font_name, fontSize=14, leading=20,
                                      alignment=1)
 
-        year_label = self.year_var.get()
+        # タイトル（令和表記）
+        year_str = self.year_var.get()
+        if year_str.isdigit() and int(year_str) >= 2019:
+            title_text = f"令和{int(year_str) - 2018}年度　収支一覧"
+        else:
+            title_text = f"{year_str}年度　収支一覧"
+
         story = [
-            Paragraph(f"{year_label}年度 収支一覧", title_style),
+            Paragraph(title_text, title_style),
             Spacer(1, 12),
         ]
 
-        header = ["年月日", "摘要", "収入金額", "支払金額", "差引残高"]
+        # 6列ヘッダー
+        header = ["年月日", "摘", "要", "収入金額", "支払金額", "差引残高"]
         data = [header]
         for row in self._rows:
             data.append([
                 row["date"],
-                row["summary"],
-                f'{row["income"]:,}' if row["income"] else "",
+                row.get("category", ""),
+                row.get("detail", ""),
+                f'{row["income"]:,}'  if row["income"]  else "",
                 f'{row["expense"]:,}' if row["expense"] else "",
                 f'{row["balance"]:,}',
             ])
 
-        # 列幅（A4幅535pt）
-        col_widths_pt = [75, 185, 75, 75, 80]
+        # フッター3行（合計・繰越・検算）
+        total_income  = sum(r["income"]  for r in self._rows)
+        total_expense = sum(r["expense"] for r in self._rows)
+        final_balance = self._rows[-1]["balance"] if self._rows else 0
+        subtotal_idx  = len(data)
+        data.append(["", "", "（合　計）",
+                     f'{total_income:,}', f'{total_expense:,}', ""])
+        carryover_idx = len(data)
+        data.append(["", "次年度へ繰越", "",
+                     "", f'{final_balance:,}', ""])
+        verify_idx = len(data)
+        data.append(["", "", "",
+                     f'{total_income:,}', f'{total_income:,}', ""])
+
+        # 列幅（6列・A4幅535pt に収まるよう設定）
+        col_widths_pt = [65, 65, 135, 70, 70, 75]   # 合計 480pt
         table = Table(data, colWidths=col_widths_pt, repeatRows=1)
         table.setStyle(TableStyle([
-            ("FONTNAME", (0, 0), (-1, -1), font_name),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#E2E8F0")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.black),
-            ("ALIGN", (2, 0), (-1, -1), "RIGHT"),
-            ("ALIGN", (0, 0), (1, -1), "LEFT"),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
-            ("TOPPADDING", (0, 0), (-1, -1), 4),
+            ("FONTNAME",    (0, 0), (-1, -1), font_name),
+            ("FONTSIZE",    (0, 0), (-1, -1), 9),
+            # ヘッダー行
+            ("BACKGROUND",  (0, 0), (-1, 0),  colors.HexColor("#E2E8F0")),
+            ("TEXTCOLOR",   (0, 0), (-1, 0),  colors.black),
+            # 列アライメント
+            ("ALIGN",       (3, 0), (-1, -1), "RIGHT"),   # 収入・支払・残高
+            ("ALIGN",       (0, 0), (2, -1),  "LEFT"),    # 日付・摘・要
+            ("GRID",        (0, 0), (-1, -1), 0.5, colors.grey),
+            # データ行の交互背景
+            ("ROWBACKGROUNDS", (0, 1), (-1, subtotal_idx - 1),
+             [colors.white, colors.HexColor("#F8FAFC")]),
+            ("TOPPADDING",    (0, 0), (-1, -1), 4),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
+            # 合計行
+            ("BACKGROUND",  (0, subtotal_idx), (-1, subtotal_idx),
+             colors.HexColor("#DBEAFE")),
+            ("LINEABOVE",   (0, subtotal_idx), (-1, subtotal_idx),
+             1.5, colors.HexColor("#333333")),
+            # 繰越行（摘+要をスパン）
+            ("SPAN",        (1, carryover_idx), (2, carryover_idx)),
+            ("BACKGROUND",  (0, carryover_idx), (-1, carryover_idx),
+             colors.HexColor("#DCFCE7")),
+            # 検算行
+            ("BACKGROUND",  (0, verify_idx), (-1, verify_idx),
+             colors.HexColor("#F1F5F9")),
+            ("LINEABOVE",   (0, verify_idx), (-1, verify_idx),
+             0.5, colors.HexColor("#666666")),
+            ("LINEBELOW",   (0, verify_idx), (-1, verify_idx),
+             1.5, colors.HexColor("#333333")),
         ]))
         story.append(table)
         doc.build(story)
@@ -544,17 +641,22 @@ class PrintScreen(tk.Frame):
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
 
-        year_label = self.year_var.get()
-        # タイトル行
-        ws.merge_cells("A1:E1")
+        # タイトル（令和表記・6列分セル結合）
+        year_str = self.year_var.get()
+        if year_str.isdigit() and int(year_str) >= 2019:
+            title_text = f"令和{int(year_str) - 2018}年度　収支一覧"
+        else:
+            title_text = f"{year_str}年度　収支一覧"
+
+        ws.merge_cells("A1:F1")
         title_cell = ws["A1"]
-        title_cell.value = f"{year_label}年度 収支一覧"
+        title_cell.value = title_text
         title_cell.font = Font(name="游明朝", size=14, bold=True)
         title_cell.alignment = Alignment(horizontal="center", vertical="center")
         ws.row_dimensions[1].height = 28
 
-        # ヘッダー
-        headers = ["年月日", "摘要", "収入金額", "支払金額", "差引残高"]
+        # 6列ヘッダー
+        headers = ["年月日", "摘", "要", "収入金額", "支払金額", "差引残高"]
         header_fill = PatternFill(fill_type="solid", fgColor="E2E8F0")
         thin = Side(border_style="thin", color="AAAAAA")
         border = Border(left=thin, right=thin, top=thin, bottom=thin)
@@ -567,17 +669,18 @@ class PrintScreen(tk.Frame):
             cell.border = border
         ws.row_dimensions[2].height = 20
 
-        # データ行
+        # データ行（6列）
         fills = [PatternFill(fill_type="solid", fgColor="FFFFFF"),
                  PatternFill(fill_type="solid", fgColor="F8FAFC")]
         for i, row in enumerate(self._rows):
             r = i + 3
             cells = [
-                (row["date"], "left"),
-                (row["summary"], "left"),
-                (row["income"] if row["income"] else None, "right"),
-                (row["expense"] if row["expense"] else None, "right"),
-                (row["balance"], "right"),
+                (row["date"],                                    "left"),
+                (row.get("category", ""),                        "left"),
+                (row.get("detail", ""),                          "left"),
+                (row["income"]  if row["income"]  else None,    "right"),
+                (row["expense"] if row["expense"] else None,    "right"),
+                (row["balance"],                                 "right"),
             ]
             for col_idx, (val, align) in enumerate(cells, 1):
                 cell = ws.cell(row=r, column=col_idx, value=val)
@@ -585,12 +688,76 @@ class PrintScreen(tk.Frame):
                 cell.alignment = Alignment(horizontal=align, vertical="center")
                 cell.fill = fills[i % 2]
                 cell.border = border
-                if col_idx >= 3 and val is not None:
+                if col_idx >= 4 and val is not None:
                     cell.number_format = "#,##0"
             ws.row_dimensions[r].height = 18
 
-        # 列幅
-        col_widths_excel = [12, 30, 13, 13, 14]
+        # フッター3行（合計・繰越・検算）
+        total_income  = sum(r["income"]  for r in self._rows)
+        total_expense = sum(r["expense"] for r in self._rows)
+        final_balance = self._rows[-1]["balance"] if self._rows else 0
+
+        r_sub    = len(self._rows) + 3   # 合計行
+        r_carry  = r_sub + 1             # 繰越行
+        r_verify = r_carry + 1           # 検算行
+
+        sub_fill    = PatternFill(fill_type="solid", fgColor="DBEAFE")
+        carry_fill  = PatternFill(fill_type="solid", fgColor="DCFCE7")
+        verify_fill = PatternFill(fill_type="solid", fgColor="F1F5F9")
+        thick   = Side(border_style="medium", color="333333")
+        mid     = Side(border_style="medium", color="666666")
+        sub_top_border   = Border(left=thin, right=thin, top=thick, bottom=thin)
+        carry_border     = Border(left=thin, right=thin, top=thin,  bottom=thin)
+        verify_bot_border = Border(left=thin, right=thin, top=mid,  bottom=thick)
+
+        # 合計行
+        sub_data = [("", "left"), ("", "left"), ("（合　計）", "left"),
+                    (total_income, "right"), (total_expense, "right"), (None, "right")]
+        for col_idx, (val, align) in enumerate(sub_data, 1):
+            cell = ws.cell(row=r_sub, column=col_idx, value=val)
+            cell.font = Font(name="游明朝", size=10, bold=True)
+            cell.alignment = Alignment(horizontal=align, vertical="center")
+            cell.fill = sub_fill
+            cell.border = sub_top_border
+            if col_idx >= 4 and val is not None:
+                cell.number_format = "#,##0"
+        ws.row_dimensions[r_sub].height = 20
+
+        # 繰越行（摘+要をセル結合して「次年度へ繰越」）
+        ws.merge_cells(f"B{r_carry}:C{r_carry}")
+        carry_data = [("", "left"), ("次年度へ繰越", "center"), None,
+                      (None, "right"), (final_balance, "right"), (None, "right")]
+        ci = 1
+        for item in carry_data:
+            if item is None:   # 結合済みセルはスキップ
+                ci += 1
+                continue
+            val, align = item
+            cell = ws.cell(row=r_carry, column=ci, value=val)
+            cell.font = Font(name="游明朝", size=10, bold=True)
+            cell.alignment = Alignment(horizontal=align, vertical="center")
+            cell.fill = carry_fill
+            cell.border = carry_border
+            if ci >= 4 and val is not None:
+                cell.number_format = "#,##0"
+            ci += 1
+        ws.row_dimensions[r_carry].height = 20
+
+        # 検算行（収入合計 ＝ 支払合計 ＋ 繰越）
+        verify_data = [("", "left"), ("", "left"), ("", "left"),
+                       (total_income, "right"), (total_income, "right"), (None, "right")]
+        for col_idx, (val, align) in enumerate(verify_data, 1):
+            cell = ws.cell(row=r_verify, column=col_idx, value=val)
+            cell.font = Font(name="游明朝", size=10, bold=True)
+            cell.alignment = Alignment(horizontal=align, vertical="center")
+            cell.fill = verify_fill
+            cell.border = verify_bot_border
+            if col_idx >= 4 and val is not None:
+                cell.number_format = "#,##0"
+        ws.row_dimensions[r_verify].height = 20
+
+        # 列幅（6列）
+        col_widths_excel = [11, 10, 22, 12, 12, 13]
         for col_idx, w in enumerate(col_widths_excel, 1):
             ws.column_dimensions[get_column_letter(col_idx)].width = w
 
