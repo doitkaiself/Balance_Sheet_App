@@ -381,14 +381,55 @@ class PrintScreen(tk.Frame):
         )
 
     def _do_print(self):
-        """プレビュー確認後の実際の印刷処理"""
+        """
+        プレビュー確認後の実際の印刷処理。
+        3段階のフォールバックで対応する。
+          ① print 動詞で印刷ダイアログを開く（PDF ビューアが対応している場合）
+          ② 失敗したら PDF ビューアで開く（手動で印刷してもらう）
+          ③ 全て失敗したら「PDF として保存」を案内する
+        """
         import tempfile
+
+        # 一時ファイルに PDF を生成
         tmp = tempfile.mktemp(suffix=".pdf")
         try:
             self._write_pdf(tmp)
-            os.startfile(tmp, "print")
         except Exception as e:
-            show_error(self, "エラー", f"印刷に失敗しました。\n\n{e}")
+            show_error(self, "エラー",
+                       f"PDF の生成に失敗しました。\nアプリを再起動してください。\n\n{e}")
+            return
+
+        # ① print 動詞で印刷ダイアログを開く
+        try:
+            os.startfile(tmp, "print")
+            return
+        except OSError as e:
+            if getattr(e, "winerror", None) != 1155:
+                # 1155 以外の予期しないエラーはそのまま案内
+                show_error(self, "印刷エラー",
+                           "印刷中にエラーが発生しました。\n\n"
+                           "【代替方法】「PDF として保存」ボタンで PDF を保存してから\n"
+                           "印刷してください。\n\n"
+                           f"エラー詳細: {e}")
+                return
+            # WinError 1155 → ② へ進む
+
+        # ② PDF を既定アプリで開いてユーザーに手動印刷を依頼
+        try:
+            os.startfile(tmp)
+            show_info(self, "PDF を開きました",
+                      "PDF ビューアが開きました。\n\n"
+                      "開いたアプリの「ファイル → 印刷」から印刷してください。")
+            return
+        except Exception:
+            pass
+
+        # ③ 全て失敗した場合
+        show_error(self, "印刷エラー",
+                   "お使いの PC で直接印刷できませんでした。\n\n"
+                   "【代替方法】\n"
+                   "「PDF として保存」ボタンで PDF ファイルを保存してから\n"
+                   "印刷してください。")
 
     # ─── PDF 出力 ─────────────────────────────────────────────
     def _export_pdf(self):
