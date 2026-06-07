@@ -16,3 +16,8 @@ data.db
 # OS が自動生成するファイル
 .DS_Store
 Thumbs.db
+
+# PyInstaller ビルド成果物（再ビルドで生成されるため除外）
+build/
+dist/
+*.spec
