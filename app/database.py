@@ -90,13 +90,17 @@ def get_last_updated():
         conn.close()
 
 
-def get_transactions(year=None, month=None):
-    """取引一覧を新しい順に返す。year/month で絞り込み可能"""
+def get_transactions(year=None, month=None, fiscal_year=None):
+    """取引一覧を新しい順に返す。fiscal_year（会計年度開始年）または year/month で絞り込み可能"""
     conn = get_connection()
     try:
         sql = "SELECT * FROM transactions WHERE 1=1"
         params = []
-        if year:
+        if fiscal_year:
+            sql += " AND date >= ? AND date < ?"
+            params.append(f"{fiscal_year}-04-01")
+            params.append(f"{int(fiscal_year) + 1}-04-01")
+        elif year:
             sql += " AND strftime('%Y', date) = ?"
             params.append(str(year))
         if month:

@@ -35,15 +35,16 @@ class ListScreen(tk.Frame):
         filter_frame = tk.Frame(self, bg=COLOR_BG)
         filter_frame.grid(row=1, column=0, sticky="ew", padx=20, pady=(0, 8))
 
-        tk.Label(filter_frame, text="年：", font=("Yu Gothic UI", FONT_SIZE_NORMAL),
+        tk.Label(filter_frame, text="年度：", font=("Yu Gothic UI", FONT_SIZE_NORMAL),
                  bg=COLOR_BG).pack(side="left")
 
-        current_year = dt_date.today().year
-        years = ["すべて"] + [str(y) for y in range(current_year, current_year - 10, -1)]
+        today = dt_date.today()
+        current_fy = today.year if today.month >= 4 else today.year - 1
+        fy_opts = ["すべて"] + [f"令和{y - 2018}年度" for y in range(current_fy, current_fy - 10, -1)]
         self.year_var = tk.StringVar(value="すべて")
-        year_opt = tk.OptionMenu(filter_frame, self.year_var, *years,
+        year_opt = tk.OptionMenu(filter_frame, self.year_var, *fy_opts,
                                  command=lambda _: self._load_data())
-        year_opt.config(font=("Yu Gothic UI", FONT_SIZE_NORMAL), width=6, relief="solid")
+        year_opt.config(font=("Yu Gothic UI", FONT_SIZE_NORMAL), width=9, relief="solid")
         year_opt["menu"].config(font=("Yu Gothic UI", FONT_SIZE_NORMAL))
         year_opt.pack(side="left", padx=(0, 16))
 
@@ -140,12 +141,15 @@ class ListScreen(tk.Frame):
     # ─── データ読み込み ───────────────────────────────────────
     def _load_data(self):
         """フィルター条件に従ってデータを再描画する"""
-        year = self.year_var.get()
+        fy_str = self.year_var.get()
         month = self.month_var.get()
-        year_val = None if year == "すべて" else year
+        fiscal_year_val = None
+        if fy_str != "すべて":
+            reiwa = int(fy_str.replace("令和", "").replace("年度", ""))
+            fiscal_year_val = reiwa + 2018
         month_val = None if month == "すべて" else month.replace("月", "")
 
-        rows = db.get_transactions(year=year_val, month=month_val)
+        rows = db.get_transactions(fiscal_year=fiscal_year_val, month=month_val)
 
         # テーブルを一度クリア
         for item in self.tree.get_children():

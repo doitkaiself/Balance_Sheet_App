@@ -147,12 +147,11 @@ class PreviewWindow(tk.Toplevel):
                            font=("Yu Gothic UI", 8), fill="#EF4444", anchor="e")
             pg += 1
 
-        # ── タイトル（令和表記）──────────────────────────────────
+        # ── タイトル ──────────────────────────────────────────────
         ty = OY + m
-        year_int  = int(self._year) if self._year.isdigit() else 0
-        year_text = f"令和{year_int - 2018}" if year_int >= 2019 else self._year
+        title_text = f"{self._year}　収支一覧" if self._year != "すべて" else "収支一覧"
         cv.create_text(OX + pw // 2, ty + TITLE_H // 2,
-                       text=f"{year_text}年度　収支一覧",
+                       text=title_text,
                        font=("Yu Gothic UI", 14, "bold"),
                        fill="#1E293B", anchor="center")
         ty += TITLE_H + SEP
@@ -292,12 +291,13 @@ class PrintScreen(tk.Frame):
         tk.Label(filter_frame, text="年度：",
                  font=("Yu Gothic UI", FONT_SIZE_NORMAL), bg=COLOR_BG).pack(side="left")
 
-        current_year = dt_date.today().year
-        years = ["すべて"] + [str(y) for y in range(current_year, current_year - 10, -1)]
-        self.year_var = tk.StringVar(value=str(current_year))
-        year_opt = tk.OptionMenu(filter_frame, self.year_var, *years,
+        today = dt_date.today()
+        current_fy = today.year if today.month >= 4 else today.year - 1
+        fy_opts = ["すべて"] + [f"令和{y - 2018}年度" for y in range(current_fy, current_fy - 10, -1)]
+        self.year_var = tk.StringVar(value=f"令和{current_fy - 2018}年度")
+        year_opt = tk.OptionMenu(filter_frame, self.year_var, *fy_opts,
                                  command=lambda _: self._load_data())
-        year_opt.config(font=("Yu Gothic UI", FONT_SIZE_NORMAL), width=8, relief="solid")
+        year_opt.config(font=("Yu Gothic UI", FONT_SIZE_NORMAL), width=9, relief="solid")
         year_opt["menu"].config(font=("Yu Gothic UI", FONT_SIZE_NORMAL))
         year_opt.pack(side="left", padx=(0, 20))
 
@@ -382,9 +382,12 @@ class PrintScreen(tk.Frame):
 
     # ─── データ読み込み ───────────────────────────────────────
     def _load_data(self):
-        year = self.year_var.get()
-        year_val = None if year == "すべて" else year
-        raw = db.get_transactions(year=year_val)
+        fy_str = self.year_var.get()
+        fiscal_year_val = None
+        if fy_str != "すべて":
+            reiwa = int(fy_str.replace("令和", "").replace("年度", ""))
+            fiscal_year_val = reiwa + 2018
+        raw = db.get_transactions(fiscal_year=fiscal_year_val)
 
         # 古い順に並べ替えて差引残高を計算
         raw = sorted(raw, key=lambda r: (r["date"], r["id"]))
@@ -540,12 +543,9 @@ class PrintScreen(tk.Frame):
         title_style = ParagraphStyle("title", fontName=font_name, fontSize=14, leading=20,
                                      alignment=1)
 
-        # タイトル（令和表記）
+        # タイトル
         year_str = self.year_var.get()
-        if year_str.isdigit() and int(year_str) >= 2019:
-            title_text = f"令和{int(year_str) - 2018}年度　収支一覧"
-        else:
-            title_text = f"{year_str}年度　収支一覧"
+        title_text = f"{year_str}　収支一覧" if year_str != "すべて" else "収支一覧"
 
         story = [
             Paragraph(title_text, title_style),
@@ -654,12 +654,9 @@ class PrintScreen(tk.Frame):
         ws.page_setup.fitToWidth = 1
         ws.page_setup.fitToHeight = 0
 
-        # タイトル（令和表記・6列分セル結合）
+        # タイトル（6列分セル結合）
         year_str = self.year_var.get()
-        if year_str.isdigit() and int(year_str) >= 2019:
-            title_text = f"令和{int(year_str) - 2018}年度　収支一覧"
-        else:
-            title_text = f"{year_str}年度　収支一覧"
+        title_text = f"{year_str}　収支一覧" if year_str != "すべて" else "収支一覧"
 
         ws.merge_cells("A1:F1")
         title_cell = ws["A1"]
