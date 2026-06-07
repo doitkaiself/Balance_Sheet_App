@@ -1,3 +1,3 @@
 @echo off
 cd /d "%~dp0"
-venv\Scripts\pythonw main.py
+start "" venv\Scripts\pythonw main.py
