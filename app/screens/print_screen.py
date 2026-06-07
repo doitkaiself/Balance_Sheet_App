@@ -147,25 +147,28 @@ class PreviewWindow(tk.Toplevel):
                            font=("Yu Gothic UI", 8), fill="#EF4444", anchor="e")
             pg += 1
 
-        # ── タイトル ─────────────────────────────────────────────
+        # ── タイトル（令和表記）──────────────────────────────────
         ty = OY + m
+        year_int  = int(self._year) if self._year.isdigit() else 0
+        year_text = f"令和{year_int - 2018}" if year_int >= 2019 else self._year
         cv.create_text(OX + pw // 2, ty + TITLE_H // 2,
-                       text=f"{self._year}年度　収支一覧",
+                       text=f"{year_text}年度　収支一覧",
                        font=("Yu Gothic UI", 14, "bold"),
                        fill="#1E293B", anchor="center")
         ty += TITLE_H + SEP
 
-        # ── テーブル ヘッダー ─────────────────────────────────────
+        # ── テーブル ヘッダー（摘と要の境界線なし）─────────────────
         TX = OX + m   # テーブル左端
         cv.create_rectangle(TX, ty, TX + tbl_w, ty + HEAD_H,
                             fill="#E2E8F0", outline="")
         x = TX
-        for header, cw in zip(self._HEADERS, col_ws):
+        for j, (header, cw) in enumerate(zip(self._HEADERS, col_ws)):
             cv.create_text(x + cw // 2, ty + HEAD_H // 2,
                            text=header,
                            font=("Yu Gothic UI", 10, "bold"),
                            fill="#1E293B", anchor="center")
-            cv.create_line(x, ty, x, ty + HEAD_H, fill="#AAAAAA")
+            if j != 2:  # 摘(col1)と要(col2)の境界線は描かない
+                cv.create_line(x, ty, x, ty + HEAD_H, fill="#AAAAAA")
             x += cw
         cv.create_line(x, ty, x, ty + HEAD_H, fill="#AAAAAA")
         cv.create_line(TX, ty,          TX + tbl_w, ty,          fill="#AAAAAA")
@@ -182,20 +185,24 @@ class PreviewWindow(tk.Toplevel):
             det = row.get("detail", "")
             if len(det) > 16:
                 det = det[:15] + "…"
-            values  = [row["date"], cat, det,
+            # 日付を月/日のみに変換（YYYY-MM-DD → M/DD）
+            d = row["date"].split("-")
+            month_day = f"{int(d[1])}/{int(d[2])}" if len(d) == 3 else row["date"]
+            values  = [month_day, cat, det,
                        f'{row["income"]:,}'  if row["income"]  else "",
                        f'{row["expense"]:,}' if row["expense"] else "",
                        f'{row["balance"]:,}']
             anchors = ["w", "w", "w", "e", "e", "e"]
 
             x = TX
-            for val, cw, anc in zip(values, col_ws, anchors):
+            for j, (val, cw, anc) in enumerate(zip(values, col_ws, anchors)):
                 if val:
                     tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
                     cv.create_text(tx_pos, ty + ROW_H // 2,
                                    text=val, font=("Yu Gothic UI", 9),
                                    fill="#1E293B", anchor=anc)
-                cv.create_line(x, ty, x, ty + ROW_H, fill="#DDDDDD")
+                if j != 2:  # 摘(col1)と要(col2)の境界線は描かない
+                    cv.create_line(x, ty, x, ty + ROW_H, fill="#DDDDDD")
                 x += cw
             cv.create_line(x,  ty, x,  ty + ROW_H, fill="#DDDDDD")
             cv.create_line(TX, ty + ROW_H, TX + tbl_w, ty + ROW_H, fill="#DDDDDD")
@@ -212,13 +219,14 @@ class PreviewWindow(tk.Toplevel):
             nonlocal ty
             cv.create_rectangle(TX, ty, TX + tbl_w, ty + FOOT_H, fill=bg, outline="")
             x = TX
-            for val, cw, anc in zip(row_vals, col_ws, anchors6):
+            for j, (val, cw, anc) in enumerate(zip(row_vals, col_ws, anchors6)):
                 if val:
                     tx_pos = (x + PAD) if anc == "w" else (x + cw - PAD)
                     cv.create_text(tx_pos, ty + FOOT_H // 2, text=val,
                                    font=("Yu Gothic UI", 9, "bold"),
                                    fill=text_color, anchor=anc)
-                cv.create_line(x, ty, x, ty + FOOT_H, fill="#AAAAAA")
+                if j != 2:  # 摘(col1)と要(col2)の境界線は描かない
+                    cv.create_line(x, ty, x, ty + FOOT_H, fill="#AAAAAA")
                 x += cw
             cv.create_line(x, ty, x, ty + FOOT_H, fill="#AAAAAA")
             cv.create_line(TX, ty + FOOT_H, TX + tbl_w, ty + FOOT_H, fill="#AAAAAA")
@@ -548,8 +556,11 @@ class PrintScreen(tk.Frame):
         header = ["年月日", "摘", "要", "収入金額", "支払金額", "差引残高"]
         data = [header]
         for row in self._rows:
+            # 日付を月/日のみに変換（YYYY-MM-DD → M/DD）
+            d = row["date"].split("-")
+            month_day = f"{int(d[1])}/{int(d[2])}" if len(d) == 3 else row["date"]
             data.append([
-                row["date"],
+                month_day,
                 row.get("category", ""),
                 row.get("detail", ""),
                 f'{row["income"]:,}'  if row["income"]  else "",
@@ -584,6 +595,8 @@ class PrintScreen(tk.Frame):
             ("ALIGN",       (3, 0), (-1, -1), "RIGHT"),   # 収入・支払・残高
             ("ALIGN",       (0, 0), (2, -1),  "LEFT"),    # 日付・摘・要
             ("GRID",        (0, 0), (-1, -1), 0.5, colors.grey),
+            # 摘(col1)と要(col2)の境界線を白で上書きして消す
+            ("LINEAFTER",   (1, 0), (1, -1), 0.5, colors.white),
             # データ行の交互背景
             ("ROWBACKGROUNDS", (0, 1), (-1, subtotal_idx - 1),
              [colors.white, colors.HexColor("#F8FAFC")]),
@@ -658,15 +671,19 @@ class PrintScreen(tk.Frame):
         # 6列ヘッダー
         headers = ["年月日", "摘", "要", "収入金額", "支払金額", "差引残高"]
         header_fill = PatternFill(fill_type="solid", fgColor="E2E8F0")
-        thin = Side(border_style="thin", color="AAAAAA")
+        thin   = Side(border_style="thin",  color="AAAAAA")
+        no_side = Side(border_style=None)
         border = Border(left=thin, right=thin, top=thin, bottom=thin)
+        # 摘(col B)：右側の境界線なし、要(col C)：左側の境界線なし
+        border_b = Border(left=thin, right=no_side, top=thin, bottom=thin)
+        border_c = Border(left=no_side, right=thin, top=thin, bottom=thin)
 
         for col_idx, h in enumerate(headers, 1):
             cell = ws.cell(row=2, column=col_idx, value=h)
             cell.font = Font(name="游明朝", size=10, bold=True)
             cell.fill = header_fill
             cell.alignment = Alignment(horizontal="center", vertical="center")
-            cell.border = border
+            cell.border = border_b if col_idx == 2 else (border_c if col_idx == 3 else border)
         ws.row_dimensions[2].height = 20
 
         # データ行（6列）
@@ -674,8 +691,11 @@ class PrintScreen(tk.Frame):
                  PatternFill(fill_type="solid", fgColor="F8FAFC")]
         for i, row in enumerate(self._rows):
             r = i + 3
+            # 日付を月/日のみに変換
+            d = row["date"].split("-")
+            month_day = f"{int(d[1])}/{int(d[2])}" if len(d) == 3 else row["date"]
             cells = [
-                (row["date"],                                    "left"),
+                (month_day,                                      "left"),
                 (row.get("category", ""),                        "left"),
                 (row.get("detail", ""),                          "left"),
                 (row["income"]  if row["income"]  else None,    "right"),
@@ -687,7 +707,7 @@ class PrintScreen(tk.Frame):
                 cell.font = Font(name="游明朝", size=10)
                 cell.alignment = Alignment(horizontal=align, vertical="center")
                 cell.fill = fills[i % 2]
-                cell.border = border
+                cell.border = border_b if col_idx == 2 else (border_c if col_idx == 3 else border)
                 if col_idx >= 4 and val is not None:
                     cell.number_format = "#,##0"
             ws.row_dimensions[r].height = 18
